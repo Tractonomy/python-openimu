@@ -239,7 +239,15 @@ class DeviceMessageCenter(EventBase):
             data = None
             try:
                 self._receiving = True
-                data = self._communicator.read(1000)
+                # A blocking read(1000) hands packets on in ~90 ms batches
+                # (18 packets at 200 Hz), so they all get the same host
+                # timestamp. Prefer a read that returns as soon as data is in.
+                read_available = getattr(
+                    self._communicator, 'read_available', None)
+                if read_available:
+                    data = read_available(1000)
+                else:
+                    data = self._communicator.read(1000)
                 # print('thread_receiver:', data)
             except Exception as ex:  # pylint: disable=broad-except
                 self._receiving = False

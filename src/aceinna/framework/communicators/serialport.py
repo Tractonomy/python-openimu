@@ -398,6 +398,7 @@ class SerialPort(Communicator):
         try:
             self.serial_port = serial.Serial(
                 port, baud, timeout=timeout, exclusive=True)
+            self._enable_low_latency()
             return True
         except Exception as ex:
             APP_CONTEXT.get_logger().logger.info(
@@ -452,6 +453,40 @@ class SerialPort(Communicator):
         except Exception as ex:
             # print(e)
             raise
+
+    def read_available(self, size=1000):
+        '''
+        read for a continuous stream: block (up to the port timeout) for the
+        first byte only, then return whatever else has already arrived, up to
+        size bytes. Unlike read(size) this never waits for size bytes to
+        accumulate, so packets are handed on when they arrive.
+        returns: bytes read from the port (empty on timeout).
+        return type: bytes
+        '''
+        try:
+            data = self.serial_port.read(1)
+            if data:
+                waiting = min(self.serial_port.in_waiting, size - 1)
+                if waiting > 0:
+                    data += self.serial_port.read(waiting)
+            return data
+        except serial.SerialException:
+            print(
+                'Serial Exception! Please check the serial port connector is stable or not.\n')
+            raise
+
+    def _enable_low_latency(self):
+        '''
+        ask the USB-serial adapter to forward bytes as they arrive. FTDI
+        adapters otherwise hold a continuous stream until a 512-byte transfer
+        fills (about 45 ms of 200 Hz packets). Best effort: not every platform,
+        adapter or pyserial version supports it.
+        '''
+        try:
+            self.serial_port.set_low_latency_mode(True)
+        except Exception as ex:  # pylint: disable=broad-except
+            APP_CONTEXT.get_logger().logger.info(
+                'low latency mode not available: {0}'.format(ex))
 
     def open(self, port=False, baud=57600):
         return self.open_serial_port(port, baud, timeout=0.1)
